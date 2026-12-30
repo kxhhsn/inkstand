@@ -1,0 +1,234 @@
+name: Release
+
+# Push a tag such as v1.0.0 to build and publish that version. The firmware is
+# released apart from it, see firmware.yml.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: read
+        name: Compare the tag with Cargo.toml
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "::error::The tag is $GITHUB_REF_NAME but Cargo.toml says $version"; exit 1; }
+          grep -q "^## \[$version\]" CHANGELOG.md || { echo "::error::CHANGELOG.md has no section for $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: version
+    strategy:
+      matrix:
+        # The oldest system whose C library the program should work with.
+        os: [ubuntu-22.04, ubuntu-22.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
+      - run: cargo build --release --locked
+      - run: bash scripts/package_linux.sh target/release/inkstand dist
+      - name: Install the package and open its page
+        run: sudo sh scripts/try_package.sh "$(ls "$PWD"/dist/*.deb)"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.os }}
+          path: dist/*
+
+  # For computers without a desktop: one program for all distributions.
+  server:
+    needs: version
+    strategy:
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends musl-tools fonts-noto-cjk python3-fonttools
+      - run: rustup toolchain install stable --profile minimal --target "$(uname -m)-unknown-linux-musl" && rustup default stable
+      - run: cargo build --release --locked --target "$(uname -m)-unknown-linux-musl"
+      - run: bash scripts/package_server.sh "target/$(uname -m)-unknown-linux-musl/release/inkstand" dist
+      - name: Install it as a service and open its page
+        run: |
+          mkdir unpacked && tar -xzf dist/*.tar.gz -C unpacked --strip-components=1
+          sudo sh unpacked/install.sh
+          curl -fs http://127.0.0.1:8765/api/login | grep '"new":true'
+          sudo sh /usr/local/share/inkstand/install.sh --purge
+      - uses: actions/upload-artifact@v7
+        with:
+          name: server-${{ matrix.os }}
+          path: dist/*
+
+  # The same program as an image, for a NAS and whoever uses Docker anyway.
+  docker:
+    needs: [version, server]
+    runs-on: ubuntu-24.04
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: server-*
+          path: packages
+          merge-multiple: true
+      - run: bash scripts/package_docker.sh image packages/inkstand-server-*.tar.gz
+      # The files are for whoever cannot reach the registry.
+      - name: Make the images and try one
+        run: |
+          mkdir dist
+          docker buildx create --use
+          for kind in amd64:x86_64 arm64:aarch64; do
+            docker buildx build --platform "linux/${kind%:*}" --provenance=false --build-arg VERSION \
+              -t "$IMAGE:$VERSION" -t "$IMAGE:latest" -o type=docker,dest=image.tar image
+            gzip -9nc image.tar > "dist/inkstand-docker-$VERSION-${kind#*:}.tar.gz"
+          done
+          docker load -i "dist/inkstand-docker-$VERSION-x86_64.tar.gz"
+          bash scripts/try_image.sh "$IMAGE:$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: docker
+          path: dist/*
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - run: cargo build --release --locked
+        env:
+          # No separate runtime has to be installed.
+          RUSTFLAGS: -C target-feature=+crt-static
+      - uses: actions/upload-artifact@v7
+        with:
+          name: program-windows
+          path: target/release/inkstand.exe
+
+  # NSIS makes the installer, and is easy to get on Linux.
+  installer:
+    needs: windows
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends nsis
+      - uses: actions/download-artifact@v8
+        with:
+          name: program-windows
+          path: build
+      - run: bash scripts/package_windows.sh build/inkstand.exe dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/*
+
+  macos:
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install stable --profile minimal --target aarch64-apple-darwin
+      - run: rustup default stable
+      # The same signature for every version, see scripts/package_macos.sh. In a
+      # copy of the repository without the secret the file stays empty.
+      - run: printf %s "$CERTIFICATE" | base64 -d > "$RUNNER_TEMP/signing.p12"
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE }}
+      - run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          bash scripts/package_macos.sh target/aarch64-apple-darwin/release/inkstand "${{ needs.version.outputs.version }}" dist
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "14.0"
+          SIGNING: ${{ runner.temp }}/signing.p12
+          SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: dist/*
+
+  publish:
+    needs: [version, linux, server, docker, installer, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      # The bare program is part of the installer.
+      - run: rm -f dist/inkstand.exe
+      - name: Take the notes from CHANGELOG.md
+        run: |
+          (cd dist && sha256sum -- * > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+          awk -v v="${{ needs.version.outputs.version }}" '
+            index($0, "## [" v "]") == 1 { found = 1; next }
+            found && /^## \[/ { exit }
+            found { print }
+          ' CHANGELOG.md > notes.md
+          # On the page of a release, links into the repository would lead nowhere.
+          sed -i "s#](docs/#](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/docs/#g" notes.md
+          cat >> notes.md <<'EOF2'
+
+          ### 下载哪个
+
+          - **Ubuntu、Debian、Linux Mint**：`.deb`（普通电脑选 `amd64`，ARM 设备选 `arm64`）
+          - **Fedora、openSUSE**：`.rpm`
+          - **其他 Linux**：文件名含 `linux` 的 `.tar.gz`
+          - **Docker（NAS、服务器）**：不用下载，见 [README 中的部署方法](https://github.com/${{ github.repository }}/blob/main/README.md#docker)。拉取镜像很慢时，下载文件名含 `docker` 的文件再导入
+          - **Linux Server**：不用下载，在服务器上运行 [README 中的安装命令](https://github.com/${{ github.repository }}/blob/main/README.md#linux-server)
+          - **Windows 10、11**：`-setup.exe`
+          - **macOS（Apple 芯片）**：`.dmg`
+
+          PaperS3 的固件单独更新，见[固件页面](https://github.com/${{ github.repository }}/releases/tag/papers3-firmware)，软件会自动下载，一般不用管。
+          EOF2
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Inkstand ${{ needs.version.outputs.version }}" \
+            --notes-file notes.md dist/*
+
+  # Comes last, so that the newest image never is a version without a release.
+  registry:
+    needs: [version, publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: server-*
+          path: packages
+          merge-multiple: true
+      - run: bash scripts/package_docker.sh image packages/inkstand-server-*.tar.gz
+      - name: Publish the image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx build --platform linux/amd64,linux/arm64 --provenance=false --build-arg VERSION \
+            --annotation "index:org.opencontainers.image.description=Dashboard, apps and a voice assistant for e-paper displays" \
+            -t "$IMAGE:$VERSION" -t "$IMAGE:latest" --push image

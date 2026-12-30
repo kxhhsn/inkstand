@@ -1,0 +1,46 @@
+{
+  "id": "2048",
+  "name": "2048",
+  "version": "1.0",
+  "description": "滑动方块，把相同的数字合在一起",
+  "author": "kxhhsn",
+  "inkstand": "1.0",
+  "screens": {
+    "papers3": {"swipes": true, "card": true}
+  },
+  "settings": [
+    {
+      "key": "size",
+      "label": "棋盘",
+      "type": "choice",
+      "default": "4",
+      "options": [["3", "3 × 3，更难"], ["4", "4 × 4，经典"], ["5", "5 × 5，更轻松"]],
+      "help": "更换棋盘会开始新的一局。"
+    }
+  ],
+  "tools": [
+    {
+      "name": "move",
+      "title": "移动方块",
+      "description": "在 2048 游戏中把所有方块移向一个方向，返回移动后的棋盘。用户说“往左”“向上移两次”时使用。",
+      "example": "“2048 往左移”",
+      "changes": true,
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "direction": {"type": "string", "enum": ["left", "right", "up", "down"]},
+          "times": {"type": "integer", "minimum": 1, "maximum": 10, "description": "移动几次，默认 1"}
+        },
+        "required": ["direction"],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "restart",
+      "title": "重新开始",
+      "description": "放弃现在这一局 2048，重新开始。",
+      "example": "“2048 重新开始”",
+      "changes": true
+    }
+  ]
+}

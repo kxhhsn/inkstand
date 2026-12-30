@@ -1,0 +1,25 @@
+name: Apps
+
+# Publishes every application in the folder apps whose version is a new one.
+on:
+  push:
+    branches: [main]
+    paths: ["apps/**", "scripts/publish_apps.py", ".github/workflows/apps.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/publish_apps.py
+        env:
+          GH_TOKEN: ${{ github.token }}

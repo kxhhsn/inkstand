@@ -1,0 +1,12 @@
+services:
+  inkstand:
+    image: ghcr.io/kxhhsn/inkstand:latest
+    container_name: inkstand
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+      # 使用主机的时区
+      - /etc/localtime:/etc/localtime:ro
+      # 音乐文件夹：去掉下一行开头的 #，把冒号前面改成自己的路径
+      # - /volume1/music:/music:ro

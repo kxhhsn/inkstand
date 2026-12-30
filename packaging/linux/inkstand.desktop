@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Name=Inkstand
+Name[zh_CN]=砚屏
+GenericName=E-paper dashboard and voice assistant
+GenericName[zh_CN]=墨水屏看板与语音助手
+Comment=Dashboard, apps, music and a voice assistant for e-paper displays
+Comment[zh_CN]=在墨水屏上显示天气、行情、音乐和各种应用，用蓝牙遥控器说话
+Exec=inkstand
+Icon=inkstand
+Terminal=false
+Categories=Utility;
+Keywords=PaperS3;M5Stack;NOTE4;e-paper;e-ink;voice;dashboard;
+Keywords[zh_CN]=砚屏;墨水屏;电子纸;看板;语音助手;PaperS3;NOTE4;
+StartupNotify=true
+StartupWMClass=inkstand

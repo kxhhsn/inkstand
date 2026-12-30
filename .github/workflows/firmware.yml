@@ -1,0 +1,42 @@
+name: Firmware
+
+# Push a tag such as firmware-2.0 to build that version of the firmware and to
+# put it on its page. The program has releases of its own, see release.yml.
+on:
+  push:
+    tags: ["firmware-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firmware
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the tag with firmware/VERSION
+        run: |
+          version="$(cat firmware/VERSION)"
+          test "firmware-$version" = "$GITHUB_REF_NAME" || { echo "::error::The tag is $GITHUB_REF_NAME but firmware/VERSION says $version"; exit 1; }
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install platformio
+      - run: pio run -d firmware
+      - run: python scripts/merge_firmware.py papers3 dist/papers3.bin
+      # The key is that of the certificate for macOS, see docs/releasing.md. In a
+      # copy of the repository without the secret the file stays empty.
+      - run: printf %s "$CERTIFICATE" | base64 -d > "$RUNNER_TEMP/signing.p12"
+        env:
+          CERTIFICATE: ${{ secrets.MACOS_SIGNING_CERTIFICATE }}
+      - name: Put it on its page
+        run: python scripts/publish_firmware.py dist/papers3.bin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING: ${{ runner.temp }}/signing.p12
+          SIGNING_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}

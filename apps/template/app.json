@@ -1,0 +1,15 @@
+{
+  "id": "my-app",
+  "name": "我的应用",
+  "version": "0.1",
+  "description": "一句话说明它做什么",
+  "author": "",
+  "inkstand": "1.0",
+  "screens": {
+    "papers3": {},
+    "note4": {"keys": [["上下", "增减"], ["确认", "清零"]]}
+  },
+  "settings": [
+    {"key": "title", "label": "标题", "type": "text", "default": "你好，墨水屏"}
+  ]
+}
