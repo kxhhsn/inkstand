@@ -1,0 +1,38 @@
+<!-- title: 下载砚屏 -->
+<!-- about: 砚屏的 Windows、macOS、Linux、Docker 和服务器版安装包，直接从本站下载，附校验值。 -->
+<!-- note: 砚屏免费，源代码公开，按 GPL-3.0 许可使用。 -->
+<div class="in page">
+<div class="lead"><h1>下载砚屏 {{version}}</h1>
+<p>{{date}}发布。文件直接从本站下载；下载不动时，每个文件后面都有 GitHub 上的同一份。</p></div>
+<section class="systems" id="desktop">
+{{desktop}}
+</section>
+<section class="open"><h2>第一次打开</h2>
+<p>安装包没有购买代码签名，第一次打开时系统会拦一下：</p>
+<dl><div><dt>Windows</dt><dd>提示“Windows 已保护你的电脑”时，点“更多信息 → 仍要运行”。</dd></div>
+<div><dt>macOS</dt><dd>先打开一次并关掉提示，再到“系统设置 → 隐私与安全性”中点“仍要打开”。</dd></div></dl>
+<p>打开以后，“概览”页会列出接下来的步骤：写入固件、连接 Wi-Fi、选择模型。屏幕的固件不用单独下载，砚屏会自己取。</p></section>
+<section id="docker"><h2>NAS 和 Docker</h2>
+<p>支持 x86_64 和 ARM64。新建一个文件夹，放入 <code>compose.yaml</code>：</p>
+{{compose}}
+<p>在这个文件夹里运行 <code>docker compose up -d</code>，再用同一网络里的电脑或手机打开 <code>http://主机的地址:8765</code>，设置访问密码，搜索并添加屏幕。
+群晖、飞牛这类 NAS 可以在 Docker 管理界面里新建“项目”或“Compose”，粘贴同样的内容。</p>
+<p><a class="line" href="/docs/docker/">更新、音乐文件夹和离线安装</a></p>
+{{docker}}
+</section>
+<section id="server"><h2>Linux 服务器和树莓派</h2>
+<p>不需要图形桌面，系统要有 systemd。运行一条命令：</p>
+{{install}}
+<p>装好后随系统启动，终端里会显示网页地址。更新时再运行一次同样的命令，设置和数据都会保留。</p>
+<p><a class="line" href="/docs/server/">遥控器、反向代理和卸载方法</a></p>
+{{server}}
+</section>
+<section id="sums"><h2>校验值</h2>
+<p>想确认下载的文件完整无误，可以比较它的 SHA-256。也可以下载 <a class="line" href="/download/SHA256SUMS.txt">SHA256SUMS.txt</a> 一次核对全部。</p>
+<details><summary>显示全部校验值</summary>
+<dl class="sums">
+{{sums}}
+</dl></details>
+<p>以前的版本在 <a class="line" href="{{github}}/releases">GitHub</a> 上，每个版本改了什么见<a class="line" href="{{github}}/blob/main/CHANGELOG.md">更新日志</a>。</p>
+</section>
+</div>

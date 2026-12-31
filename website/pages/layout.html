@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{about}}">
+{{robots}}
+<link rel="canonical" href="{{site}}{{path}}">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/img/icon-180.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="砚屏">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{about}}">
+<meta property="og:url" content="{{site}}{{path}}">
+<meta property="og:image" content="{{site}}/img/share.jpg">
+<link rel="preload" href="{{font}}" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="/site.css">
+{{script}}
+</head>
+<body class="on-{{class}}">
+<a class="skip" href="#main">跳到正文</a>
+<header class="top"><div class="in">
+<a class="name serif" href="/"><img src="/img/icon.svg" alt="" width="38" height="38">砚屏</a>
+<nav aria-label="主要页面"><a href="/download/">下载</a><a href="/apps/">应用</a><a href="/docs/">文档</a><a class="more" href="{{github}}">GitHub</a></nav>
+</div></header>
+<main id="main">
+{{main}}
+</main>
+<footer class="foot"><div class="in">
+<a href="{{github}}">GitHub</a><a href="{{github}}/blob/main/CHANGELOG.md">更新日志</a><a href="{{github}}/blob/main/SECURITY.md">安全说明</a>
+<a href="https://5--5.com">作者的博客：此间</a><span>{{note}}</span>
+</div></footer>
+</body>
+</html>

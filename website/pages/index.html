@@ -1,0 +1,57 @@
+<!-- title: 砚屏：放在书桌上的墨水屏 -->
+<!-- about: 显示天气、行情、时间和正在播放的歌词，也能听你说话。支持 PaperS3、NOTE4、旧平板和手机，免费，源代码公开。 -->
+<!-- note: 屏幕里的画面由砚屏生成，行情等内容为示例；书桌与设备是模拟图。 -->
+<section class="hero">
+<div class="say"><div class="in">
+<h1>放在书桌上的<br>墨水屏</h1>
+<p>显示天气、行情、时间和正在播放的歌词，也能听你说话。程序运行在你的电脑或 NAS 上，屏幕只负责显示。</p>
+<div class="row"><a class="btn main" href="/download/">下载砚屏</a><a class="btn" id="play" href="/film/inkstand.mp4">{{icon-play}}看短片</a></div>
+</div></div>
+<div class="view"><div class="photo">
+<img src="/img/hero.jpg" width="2000" height="1125" alt="书桌上的砚屏：墨水屏立在木座上，旁边有砚台、毛笔和遥控器" fetchpriority="high">
+<img class="live" id="live" src="/img/hero-home.jpg" alt="屏幕显示：首页" width="768" height="456">
+</div></div>
+<div class="keys"><div class="in"><div class="set" role="group" aria-label="换一页看看">
+<button type="button" data-page="home" aria-pressed="true">首页</button><button type="button" data-page="weather" aria-pressed="false">天气</button>
+<button type="button" data-page="assets" aria-pressed="false">行情</button><button type="button" data-page="music" aria-pressed="false">音乐</button>
+<button type="button" data-page="calendar" aria-pressed="false">日历</button><button type="button" data-page="clock" aria-pressed="false">时钟</button>
+</div></div></div>
+</section>
+<section class="band"><div class="in two">
+<div class="pic"><img src="/img/voice.jpg" width="1700" height="956" alt="遥控器放在桌上，屏幕正在显示回答和音量" loading="lazy"></div>
+<div><h2>按住说话，<br>几件事可以一起交代</h2>
+<p>没有固定口令。它会一件一件做完，再告诉你结果；回答到一半，也可以打断。</p>
+<ul class="quotes"><li>“音量调到三十，放首安静点的歌，然后显示时钟。”</li><li>“黄金和比特币哪个涨得多，把涨得多的显示到屏幕上。”</li><li>“帮我记一下，我的车停在三楼。”</li></ul>
+<p>用哪个模型由你选：自己电脑上的 Ollama，或者任何兼容 OpenAI 接口的服务。</p></div>
+</div></section>
+<section class="wide">
+<div class="in head"><h2>每种屏幕，单独设计</h2>
+<p>不是把同一个画面放大缩小。每种屏幕都有自己的首页、字号和操作方法，几块屏幕可以同时用。</p></div>
+<div class="view"><div class="photo"><img src="/img/family.jpg" width="2000" height="1125" alt="平板、PaperS3 和 NOTE4 并排放在桌上" loading="lazy"></div></div>
+<div class="in three"><div><h3>平板、手机、电子书</h3><p>有浏览器就行，用旧的那台正好。</p></div>
+<div><h3>M5Stack PaperS3</h3><p>4.7 英寸，可以触摸。固件在砚屏里点一下就能装好。</p></div>
+<div><h3>ZECTRIX NOTE4</h3><p>4.2 英寸，三个按键，自带麦克风和扬声器。保留原厂固件。</p></div></div>
+</section>
+<section class="band"><div class="in">
+<div class="split"><h2>五个常用的已经装好，<br>其他的自己添加</h2>
+<p>应用按屏幕分类，点一下就能安装。会一点 JavaScript，也可以照着例子自己写一个。<a class="line" href="/apps/">看全部应用</a></p></div>
+<div class="tiles">
+{{tiles}}
+</div></div></section>
+<section class="dark band"><div class="in nums">
+<div><b class="serif">27<small>毫秒</small></b><p>PaperS3 上实测，从按下按键到屏幕开始刷新的时间</p></div>
+<div><b class="serif">20<small>MB</small></b><p>空闲时占用的内存，放在 NAS 或树莓派上也合适</p></div>
+<div><b class="serif">0<small>元</small></b><p>全部源代码公开，按 GPL-3.0 许可使用</p></div>
+</div></section>
+<section class="band"><div class="in">
+<div class="split"><h2>下载砚屏 {{version}}</h2>
+<p>{{date}}发布。<a class="line" href="/download/">全部文件、校验值和第一次打开的说明</a></p></div>
+<div class="get">
+{{rows}}
+</div></div></section>
+<section class="night">
+<div class="tale"><div class="in"><p class="serif">宋代文人的书桌上，砚台旁边立着一面小屏风，叫作“砚屏”。墨水屏摆在今天的书桌上，差不多也是这个样子。</p></div></div>
+<div class="view"><div class="photo"><img src="/img/night.jpg" width="2000" height="1125" alt="夜里，台灯照着书桌，屏幕显示时钟" loading="lazy"></div></div>
+</section>
+<dialog id="film" aria-label="砚屏短片"><form method="dialog"><button aria-label="关闭短片">{{icon-close}}</button></form>
+<video controls playsinline preload="none" width="1920" height="1080"></video><p hidden>短片现在放不了，请稍后再试。</p></dialog>

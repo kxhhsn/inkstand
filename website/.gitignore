@@ -1,0 +1,6 @@
+# Made by build.py and preview.mjs
+/dist/
+/.preview/
+/.cache/
+/node_modules/
+/.wrangler/
