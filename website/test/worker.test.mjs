@@ -168,6 +168,18 @@ test('only the user gets in', async () => {
   assert.equal((await post(tired, '/api/login', {password: PASSWORD})).status, 429);
 });
 
+test('a connection that others can read leads to nothing', async () => {
+  const env = world(), there = 'http://inkstand.example';
+  const at = (path, init, more = {}) => worker.fetch(new Request(there + path, init), {...env, ...more});
+  const page = await at('/apps/?a=1');
+  assert.deepEqual([page.status, page.headers.get('Location')], [301, `${HERE}/apps/?a=1`]);
+  const login = {method: 'POST', body: JSON.stringify({password: PASSWORD}), headers: {Origin: there}};
+  const answer = await at('/api/login', login);
+  assert.deepEqual([answer.status, answer.headers.has('Set-Cookie')], [403, false]);
+  // The preview has no other connection.
+  assert.equal((await at('/api/login', login, {PREVIEW_HINT: 'here'})).status, 200);
+});
+
 test('an application is published, updated, taken down and forgotten', async () => {
   const env = world(), cookie = await enter(env), index = async () => (await (await ask(env, '/apps/apps.json')).json()).apps;
   const both = async response => [response.status, await response.json()];

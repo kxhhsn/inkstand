@@ -33,26 +33,27 @@ node --test 'website/test/*.test.mjs' && python3 -m unittest discover website/te
 
 ## 第一次部署
 
-在 [Cloudflare 的控制台](https://dash.cloudflare.com/)中操作，`5--5.com` 须在同一个账号里：
+在 [Cloudflare 的控制台](https://dash.cloudflare.com/)中操作，`5--5.com` 须在同一个账号里。下面是中文界面上的名称：
 
-1. **Workers & Pages → Create application**，连接 GitHub 并选择这个仓库。名称填 `inkstand`，与 `wrangler.jsonc` 一致。
-2. 构建设置：
+1. 在 **Workers 和 Pages** 中新建应用程序，连接 GitHub 并选择这个仓库，按下表填写，再点“部署”：
 
    | 项目 | 填写 |
    | --- | --- |
-   | Root directory | `website` |
-   | Build command | `python3 build.py --packages github` |
-   | Deploy command | `npx wrangler deploy` |
+   | 项目名称 | `inkstand`，与 `wrangler.jsonc` 一致 |
+   | 构建命令 | `python3 build.py --packages github` |
+   | 部署命令 | `npx wrangler deploy` |
+   | 启用预览构建 | 关闭 |
+   | 高级设置 → 路径 | `website` |
 
-3. 部署完成后，在 **Settings → Variables and Secrets** 添加一项，类型选 **Secret**，名称是 `ADMIN_PASSWORD`，内容是管理页的密码，至少 12 个字符。没有它时，管理页不能登录。
-4. 在 **Settings → Build** 中设置两处：**Build watch paths** 只保留 `website/*`、`docs/*`、`README.md` 与 `CHANGELOG.md`，其他改动不会重新构建；**Branch control** 中关掉 **Enable Preview Builds**，其他分支不需要预览。
-5. 打开 `/admin/` 并登录，上传首页的短片与应用。在这之前，首页的“看短片”不能播放，应用页是空的。
+2. 部署完成后，打开 **设置 → 变量和密钥**，点“添加变量”：名称是 `ADMIN_PASSWORD`，值是管理页的密码，至少 12 个字符，并勾选“密钥”。没有它时，管理页不能登录。“构建”一节里也有“变量和机密”，网站读不到那里的内容。
+3. 在 **设置 → 构建 → 构建监视路径** 中只保留 `website/*`、`docs/*`、`README.md` 与 `CHANGELOG.md`，其他改动不会重新构建。
+4. 打开 `/admin/` 并登录，上传首页的短片与应用。在这之前，首页的“看短片”不能播放，应用页是空的。
 
-域名记录、证书与应用的存储空间由第一次部署自动建立。之后把存储空间的编号写进 `wrangler.jsonc` 的 `kv_namespaces`（`"id"`），以后每次部署都会使用同一个。
+域名记录与证书由第一次部署自动建立。`wrangler.jsonc` 里的 `kv_namespaces` 写着这个网站的存储空间；换一个 Cloudflare 账号部署时先删掉其中的 `"id"`，第一次部署会建立新的，再把构建日志里的编号写回来，以后每次部署都会使用同一个。
 
 ## 发布新版本以后
 
-安装包在构建时从 GitHub 取得，所以要等新版本的全部文件都上传以后，再重新构建一次：在控制台点 **Retry build**，或在 **Settings → Builds → Deploy Hooks** 建立一个网址，由发布流程的最后一步访问。网站只保留最新的版本。
+安装包在构建时从 GitHub 取得，所以要等新版本的全部文件都上传以后，再重新构建一次：在控制台点 **Retry build**，或在 **设置 → 构建 → 部署挂钩** 建立一个网址，由发布流程的最后一步访问。网站只保留最新的版本。
 
 单个文件不能超过 25 MiB，超过时 `build.py` 会停止并说明是哪一个。1.0.0 中最大的是 Docker 镜像文件，21.3 MiB。
 

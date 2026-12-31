@@ -70,8 +70,17 @@ async function shelves(request, env) {
   return new Response(fill(await page.text(), await list(env)), {headers});
 }
 
+/** Nobody sends a password over a connection that others can read. Only a preview has no other. */
+function secure(request, env) {
+  const url = new URL(request.url);
+  if (url.protocol === 'https:' || env.PREVIEW_HINT) return null;
+  url.protocol = 'https:';
+  return ['GET', 'HEAD'].includes(request.method) ? Response.redirect(url, 301) : refuse('请用 https:// 开头的网址打开这一页。', 403);
+}
+
 async function answer(request, env) {
-  const {pathname: path} = new URL(request.url);
+  const elsewhere = secure(request, env), {pathname: path} = new URL(request.url);
+  if (elsewhere) return elsewhere;
   if (path.startsWith('/api/')) return api(request, env, path);
   if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, {status: 405, headers: {Allow: 'GET, HEAD'}});
   if (path === '/apps/apps.json') {

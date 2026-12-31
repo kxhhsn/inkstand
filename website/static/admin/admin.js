@@ -1,5 +1,6 @@
 // The admin page. A file is checked here first, an application by the same rules as in the Worker, so that mistakes show before anything is
 // sent.
+import '../https.js';
 import {PART, check as checkFilm} from './mp4.js';
 import {PANELS, inspect, newer, picture, read, sha256} from './package.js';
 

@@ -1,4 +1,6 @@
 // What moves on the pages. Without it, all of them can still be read and every link works.
+import './https.js';
+
 const $ = selector => document.querySelector(selector), $$ = selector => [...document.querySelectorAll(selector)];
 
 /** The start page: the display in the photograph turns to another page. */

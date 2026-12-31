@@ -106,12 +106,13 @@ class Building(unittest.TestCase):
             self.assertIn(f'<link rel="preload" href={address}', page)
         self.assertIn(f'url({address})', (self.folder / 'dist' / 'site.css').read_text(encoding='utf-8'))
 
-    def test_the_scripts_of_the_admin_page_find_each_other(self):
+    def test_the_scripts_find_each_other(self):
         self.build()
-        admin = self.folder / 'dist' / 'admin'
-        for script in admin.glob('*.js'):
-            for name in re.findall(r"from '\./([^']+)'", script.read_text(encoding='utf-8')):
-                self.assertTrue((admin / name).is_file(), f'{script.name}: {name}')
+        scripts = list((self.folder / 'dist').rglob('*.js'))
+        self.assertGreater(len(scripts), 4)
+        for script in scripts:
+            for name in re.findall(r"^import (?:.* from )?'([^']+)'", script.read_text(encoding='utf-8'), re.M):
+                self.assertTrue((script.parent / name).is_file(), f'{script.name}: {name}')
 
     def test_what_is_said_about_the_files_comes_from_them(self):
         page, dist = self.build()['/download/'], self.folder / 'dist'
