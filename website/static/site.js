@@ -44,6 +44,9 @@ function system() {
   if (!card || key === 'mac' && navigator.maxTouchPoints > 1) return;
   card.classList.add('mine');
   card.querySelector('h2').insertAdjacentHTML('afterend', '<span class="yours">你正在用的系统</span>');
+  // Linux has several files. Most browsers tell the processor, and some the distribution.
+  const linux = key === 'linux', at = (linux && /Fedora|SUSE|Red Hat/i.test(agent) ? 2 : 0) + (linux && /aarch64|arm64/i.test(agent) ? 1 : 0);
+  card.querySelectorAll('.btn')[at].classList.add('main');
 }
 
 function copying() {

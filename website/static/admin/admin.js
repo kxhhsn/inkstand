@@ -2,7 +2,7 @@
 // sent.
 import '../https.js';
 import {PART, check as checkFilm} from './mp4.js';
-import {PANELS, inspect, newer, picture, read, sha256} from './package.js';
+import {FEATURES, PANELS, inspect, newer, picture, read, sha256, wants} from './package.js';
 
 const $ = selector => document.querySelector(selector);
 let now = {rev: 0, apps: [], hidden: []}, film = null;
@@ -187,12 +187,10 @@ function pictures(app) {
 }
 
 /** What whoever publishes it should know. */
-function remarks(app, old) {
+function remarks(app, used, old) {
   const list = [['', '安装包完整，内容符合要求'], ['', `适配 ${Object.keys(app.screens).map(panel => PANELS[panel].name).join('、')}`]];
-  if (app.network?.length) list.push(['mind', `会访问 ${app.network.join('、')}`]);
-  else list.push(['', '不联网']);
-  if (app.background) list.push(['mind', '没有人看时也继续运行']);
-  if (app.uses?.length) list.push(['', `使用看板的${app.uses.map(use => ({weather: '天气', quotes: '行情', music: '音乐'})[use]).join('、')}数据`]);
+  if (!used.network) list.push(['', '不联网']);
+  for (const [id, why] of Object.entries(used)) list.push([['think', 'see', 'network'].includes(id) ? 'mind' : '', `会用到“${FEATURES[id]}”${why && `：${why}`}`]);
   if (app.inkstand) list.push(['', `需要砚屏 ${app.inkstand} 或更高版本`]);
   if (old) list.push(['', `已经安装 ${old.version} 的人会看到更新提示`]);
   return h('ul', {className: 'checks'}, ...list.map(([className, textContent]) => h('li', {className, textContent})));
@@ -212,9 +210,9 @@ async function check(file) {
   const publish = button(old ? '发布更新' : '发布', async () => {
     draw(await send(app, data.length && new Blob([data]), chosen));
     clear();
-    say(`“${app.name}” ${app.version} 已发布，一分钟内在所有地方生效`);
+    say(`“${app.name}” ${app.version} 已发布`);
   }, true);
-  show(head(app, drawn, text), app.description ? h('p', {textContent: app.description}) : null, remarks(app, same ? null : old), slots(shown, chosen),
+  show(head(app, drawn, text), app.description ? h('p', {textContent: app.description}) : null, remarks(app, await wants(app, files), same ? null : old), slots(shown, chosen),
     h('div', {className: 'row'}, publish, button('取消', clear)));
 }
 

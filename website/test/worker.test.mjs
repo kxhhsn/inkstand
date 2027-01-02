@@ -1,17 +1,18 @@
 // node --test website/test
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {createHash, createSign, generateKeyPairSync} from 'node:crypto';
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {after, before, test} from 'node:test';
 import {deflateRawSync, crc32} from 'node:zlib';
-import {assets, kv} from '../local.mjs';
-import {range} from '../src/film.js';
+import {assets, kv, r2} from '../local.mjs';
+import {collect, genuine, read} from '../src/collect.js';
+import {range, release as newest} from '../src/files.js';
 import {PART, PARTS, check} from '../src/mp4.js';
-import {entry, inspect, manifest, newer} from '../src/package.js';
-import {fill} from '../src/shelf.js';
+import {entry, inspect, manifest, newer, wants} from '../src/package.js';
+import {stock} from '../src/shelf.js';
 import {day} from '../src/store.js';
 import worker from '../src/worker.js';
 
@@ -25,7 +26,7 @@ before(() => {
   icon = readFileSync(join(root, 'apps/2048/icon.png'));
   const site = join(folder, 'site');
   mkdirSync(join(site, 'apps'), {recursive: true});
-  writeFileSync(join(site, 'index.html'), 'home');
+  writeFileSync(join(site, 'index.html'), '<h2>下载砚屏 @version@</h2>@date@发布。<!--files--><a href="/download/inkstand_@version@_amd64.deb">@size inkstand_@version@_amd64.deb@</a>@sums@<!--/files-->');
   writeFileSync(join(site, '404.html'), 'nothing here');
   writeFileSync(join(site, 'apps/index.html'), '<main><!--shelf papers3-->|<!--shelf note4--></main>');
   writeFileSync(join(site, '_headers'), '/*\n  X-Test: yes\n');
@@ -71,8 +72,10 @@ const refused = async (work, words) => assert.rejects(async () => work(), e => e
 
 test('an archive gives the same row as the script of the repository', async () => {
   const data = new Uint8Array(readFileSync(join(folder, 'apps', real[0].file))), {app, files: inside} = await inspect(data, true);
-  assert.deepEqual(await entry(app, inside, data), real[0]);
-  assert.deepEqual(Object.keys(await entry(app, inside, data)), Object.keys(real[0]));
+  const {features, ...row} = await entry(app, inside, data);
+  assert.deepEqual([row, Object.keys(row)], [real[0], Object.keys(real[0])]);
+  // Only the website tells this, for programs after 1.0.0.
+  assert.deepEqual(features, await wants(app, inside));
 });
 
 test('what the program refuses is refused, and a few things more', async () => {
@@ -96,6 +99,7 @@ test('app.json follows the rules of the program', () => {
   const read = change => manifest(JSON.stringify({...APP, ...change}));
   read({later: 1, network: ['api.example.com', '*.example.org'], page: 'a/b.html', uploads: null});
   read({settings: [{key: 'a', label: 'x', type: 'choice', options: [['4', '4 × 4']], min: null}], tools: [{name: 'x', description: 'y'}]});
+  read({tools: [{name: 'x', description: 'y', title: '清空', changes: true, confirm: true}]});
   for (const bad of [
     {id: '../a'}, {id: 'weather'}, {id: 'A'}, {id: 'a-'}, {id: 1}, {name: ' '}, {name: '长'.repeat(17)}, {version: '1.x'}, {version: ''},
     {version: 1}, {description: '长'.repeat(81)}, {screens: {paper9: {}}}, {screens: {}}, {screens: ['papers3']}, {uses: ['memory']},
@@ -103,12 +107,31 @@ test('app.json follows the rules of the program', () => {
     {page: '../x.html'}, {page: 'main.js'},
     {screens: {note4: {keys: [['确认', '说明写得太长所以放不下']]}}}, {settings: [{key: 'a b', label: 'x', type: 'text'}]}, {settings: 'none'},
     {settings: [{key: 'a', label: 'x', type: 'date'}]}, {settings: [{key: 'a', label: 'x', type: 'choice'}]}, {tools: [{name: 'x'}]},
-    {tools: [{name: 'x', description: 'y', parameters: {type: 'string'}}]},
+    {tools: [{name: 'x', description: 'y', parameters: {type: 'string'}}]}, {tools: [{name: 'x', description: 'y', confirm: 'yes'}]},
   ]) assert.throws(() => read(bad), /app\.json/, JSON.stringify(bad));
   // An application that asks this computer itself could use Inkstand like its owner.
   const here = ['localhost', 'LOCALHOST:8765', '*.localhost', '127.0.0.1', '127.1', '2130706433', '0x7f.1', '0.0.0.0', '[::1]', '[::ffff:127.0.0.1]'];
   for (const host of here) assert.throws(() => read({network: [host]}), /不能上架/, host);
   read({network: ['192.168.1.20', 'localhost.example.com', '1270.example']});
+  // Version 1.0 did not know of features.
+  const think = {think: '写回信'};
+  for (const bad of [{features: think}, {features: think, inkstand: '1.0.0'}, {features: ['think'], inkstand: '1.1.0'}, {features: {fly: ''}, inkstand: '1.1.0'},
+    {features: {think: '说'.repeat(25)}, inkstand: '1.1.0'}, {features: {network: ''}, inkstand: '1.1.0'}, {features: {voice: ''}, inkstand: '1.1.0'}])
+    assert.throws(() => read(bad), JSON.stringify(bad));
+  read({features: think, inkstand: '1.1.0'});
+});
+
+test('what an application uses is told as in the program', async () => {
+  const told = async (change, main = '1') => {
+    const {app, files: inside} = await inspect(zip(files(change).map(([name, data]) => [name, name === 'main.js' ? main : data])));
+    return wants(app, inside);
+  };
+  const tools = [{name: 'turn', description: 'd', example: '“翻页”'}, {name: 'write', description: 'd', example: '“写信”'}];
+  // One for version 1.0 does not tell that it speaks.
+  assert.deepEqual(await told({uses: ['weather'], background: true, tools, network: ['a.example']}, "app.say('x')"),
+    {speak: '', voice: '“翻页”“写信”', weather: '', network: 'a.example', background: ''});
+  assert.deepEqual(await told({features: {see: '看懂您写的字', network: '查汇率'}, network: ['a.example'], inkstand: '1.1.0'}, "app.say('x')"),
+    {see: '看懂您写的字', network: '查汇率：a.example'});
 });
 
 test('versions are compared as in the program', () => {
@@ -121,7 +144,7 @@ test('a day begins when it does for the visitors', () => {
   assert.deepEqual([Date.UTC(2026, 11, 30, 15, 59), Date.UTC(2026, 11, 30, 16)].map(day), ['2026-12-30', '2026-12-31']);
 });
 
-const world = (more = {}) => ({ASSETS: assets(join(folder, 'site')), APPS: kv(), ADMIN_PASSWORD: PASSWORD, ...more});
+const world = (more = {}) => ({ASSETS: assets(join(folder, 'site')), APPS: kv(), FILES: r2(), ADMIN_PASSWORD: PASSWORD, ...more});
 const ask = (env, path, {origin = HERE, ...init} = {}) => {
   const headers = new Headers(init.headers);
   if (init.method === 'POST' && origin) headers.set('Origin', origin);
@@ -208,22 +231,148 @@ test('an application is published, updated, taken down and forgotten', async () 
   [, now] = await move(now.rev, 'hide');
   [status, now] = await move(now.rev, 'remove');
   assert.deepEqual([status, now.apps, now.hidden], [200, [], []]);
-  const later = await env.APPS.get('list', 'json');
-  await env.APPS.put('list', JSON.stringify({...later, old: later.old.map(one => ({...one, since: 0}))}));
+  const later = await (await env.FILES.get('apps/list.json')).json();
+  await env.FILES.put('apps/list.json', JSON.stringify({...later, old: later.old.map(one => ({...one, since: 0}))}));
   [status, now] = await send(now.rev, zip(files({id: 'b', version: '3'})));
   assert.deepEqual([status, (await ask(env, '/apps/a-1-1.0.zip')).status, (await ask(env, '/apps/b-3.zip')).status], [200, 404, 200]);
 });
 
 test('the shelves show the list and nothing that somebody hides in it', async () => {
   const env = world(), cookie = await enter(env), name = '<b>"x"</b>';
-  await post(env, '/api/apps', form(0, zip(files({name, network: ['api.example.com']}))), cookie);
+  await post(env, '/api/apps', form(0, zip(files({name, network: ['api.example.com'], features: {think: '写回信', network: '查汇率'}, inkstand: '1.1.0'}))), cookie);
   const page = await ask(env, '/apps/'), html = await page.text();
   assert.ok(html.includes('&lt;b&gt;&quot;x&quot;&lt;/b&gt;') && !html.includes('<b>'), html);
-  assert.ok(html.includes('会访问 api.example.com') && html.includes('还没有另外的应用适配 NOTE4'));
+  assert.ok(html.includes('会访问 api.example.com') && html.includes('用到理解') && html.includes('还没有另外的应用适配 NOTE4'));
   assert.ok(page.headers.get('Content-Security-Policy').includes("script-src 'self'") && !page.headers.has('ETag'));
-  assert.equal(fill('<!--shelf papers3-->', {apps: real}).match(/<article/g).length, real.length);
+  assert.equal(stock('<!--shelf papers3-->', {apps: real}).match(/<article/g).length, real.length);
   assert.equal((await ask(env, '/apps/nothing.zip')).status, 404);
   assert.equal((await ask(env, '/apps/', {method: 'DELETE'})).status, 405);
+});
+
+test('what was in the old storage comes along', async () => {
+  const env = world(), row = {...real[0], published: '2026-12-31', pictures: {papers3: `${real[0].id}-papers3-0123456789.png`}};
+  const zipped = readFileSync(join(folder, 'apps', row.file));
+  await env.APPS.put('list', JSON.stringify({rev: 3, apps: [row], hidden: [], old: [{name: 'gone.zip', since: 0}]}));
+  await env.APPS.put(`file/${row.file}`, zipped, {metadata: {type: 'application/zip'}});
+  await env.APPS.put(`file/${row.pictures.papers3}`, PNG(960, 540), {metadata: {type: 'image/png'}});
+  for (const turn of ['the first time', 'later']) {
+    assert.deepEqual((await (await ask(env, '/apps/apps.json')).json()).apps, [row], turn);
+    const file = await ask(env, `/apps/${row.file}`), picture = await ask(env, `/apps/${row.pictures.papers3}`);
+    assert.deepEqual([Buffer.from(await file.arrayBuffer()), picture.headers.get('Content-Type')], [zipped, 'image/png']);
+    // Nothing there is asked again.
+    env.APPS = null;
+  }
+  const cookie = await enter(env);
+  assert.equal((await post(env, '/api/move', {rev: 3, id: row.id, to: 'hide'}, cookie)).status, 200);
+});
+
+const own = generateKeyPairSync('rsa', {modulusLength: 2048}), KEY = own.publicKey.export({type: 'spki', format: 'der'}).toString('base64');
+const sign = data => createSign('SHA256').update(data).sign(own.privateKey), hash = data => createHash('sha256').update(data).digest('hex');
+const ENDINGS = ['-1.aarch64.rpm', '-1.x86_64.rpm', '-linux-aarch64.tar.gz', '-linux-x86_64.tar.gz', '-macos-arm64.dmg', '-windows-x86_64-setup.exe'];
+/** GitHub with a release, by the path below /releases/. What is asked is counted. */
+function github(version, more = {}) {
+  const names = [...ENDINGS.map(end => `inkstand-${version}${end}`), `inkstand_${version}_amd64.deb`, `inkstand_${version}_arm64.deb`, 'install-server.sh',
+    `inkstand-server-${version}-x86_64.tar.gz`];
+  const files = new Map(names.map(name => [`download/v${version}/${name}`, Buffer.from(`${name} `.repeat(50))]));
+  const sums = Buffer.from(names.map(name => `${hash(files.get(`download/v${version}/${name}`))}  ${name}\n`).join(''));
+  files.set('latest/download/SHA256SUMS.txt', sums).set('latest/download/SHA256SUMS.txt.sig', sign(sums));
+  for (const [path, data] of Object.entries(more)) data === null ? files.delete(path) : files.set(path, data);
+  const asked = [];
+  return {names, files, asked, async ask(address) {
+    const path = address.replace('https://github.com/kxhhsn/inkstand/releases/', ''), data = files.get(path);
+    asked.push(path);
+    if (!data) return new Response('Not Found', {status: 404});
+    return new Response(data, {headers: {'Content-Length': String(data.length), 'Last-Modified': 'Fri, 01 Jan 2027 20:00:00 GMT'}});
+  }};
+}
+
+test('the key is that of the publisher', async () => {
+  const {key} = JSON.parse(readFileSync(join(root, 'website/src/publisher.json'), 'utf8')), pem = readFileSync(join(root, 'firmware/publisher.pem'), 'utf8');
+  assert.equal(key, pem.split('\n').filter(line => !line.includes('-----')).join(''));
+  const data = Buffer.from('something');
+  assert.deepEqual([await genuine(data, sign(data), KEY), await genuine(data, sign(data)), await genuine(Buffer.from('else'), sign(data), KEY)], [true, false, false]);
+  assert.deepEqual(read(`${'ab'.repeat(32)}  ../x\nnothing\n`), {rows: [], version: undefined});
+});
+
+test('a new version is there without anybody doing anything', async () => {
+  const env = world(), there = github('1.1.0'), get = (path, headers) => ask(env, path, {headers});
+  // Before the first one, the page says so instead of leading nowhere.
+  let page = await (await ask(env, '/')).text();
+  assert.ok(page.includes('<h2>下载砚屏</h2>') && page.includes('文件正在准备') && !page.includes('@'), page);
+  assert.equal((await get('/download/inkstand_1.1.0_amd64.deb')).status, 404);
+  // Nobody hears of a version before all of it has arrived, and that takes two turns.
+  assert.deepEqual(await collect(env, there.ask, KEY), ['1.1.0: 2 files to come']);
+  assert.deepEqual([await newest(env), there.asked.length < 20], [null, true]);
+  assert.deepEqual(await collect(env, there.ask, KEY), ['1.1.0 is there']);
+  const now = await newest(env), name = 'inkstand_1.1.0_amd64.deb', data = there.files.get(`download/v1.1.0/${name}`);
+  assert.deepEqual([now.version, now.date, now.files.length, now.kept], ['1.1.0', '2027-01-02', there.names.length, ['1.1.0']]);
+  assert.deepEqual(now.files.find(([other]) => other === name), [name, data.length, hash(data)]);
+  page = await (await ask(env, '/')).text();
+  assert.ok(page.includes('<h2>下载砚屏 1.1.0</h2>2027 年 1 月 2 日发布。') && page.includes(`<a href="/download/${name}">0.0 MB</a>`) && page.includes(hash(data)), page);
+  // From then on, a turn only reads the list.
+  there.asked.length = 0;
+  assert.deepEqual(await collect(env, there.ask, KEY), []);
+  assert.deepEqual(there.asked, ['latest/download/SHA256SUMS.txt', 'latest/download/SHA256SUMS.txt.sig', 'download/papers3-firmware/firmware.json']);
+  // A download can go on where it has stopped.
+  const whole = await get(`/download/${name}`), tag = whole.headers.get('ETag'), end = data.length - 1;
+  assert.deepEqual([whole.status, whole.headers.get('Accept-Ranges'), whole.headers.get('Cache-Control').includes('immutable')], [200, 'bytes', true]);
+  assert.deepEqual(Buffer.from(await whole.arrayBuffer()), data);
+  const part = await get(`/download/${name}`, {Range: 'bytes=100-', 'If-Range': tag});
+  assert.deepEqual([part.status, part.headers.get('Content-Range')], [206, `bytes 100-${end}/${data.length}`]);
+  assert.deepEqual(Buffer.from(await part.arrayBuffer()), data.subarray(100));
+  assert.equal((await get(`/download/${name}`, {Range: 'bytes=100-', 'If-Range': '"another"'})).status, 200);
+  assert.equal((await get(`/download/${name}`, {Range: `bytes=${end + 1}-`})).status, 416);
+  assert.equal((await get(`/download/${name}`, {'If-None-Match': tag})).status, 304);
+  const head = await ask(env, `/download/${name}`, {method: 'HEAD'});
+  assert.deepEqual([head.status, head.headers.get('Content-Length'), await head.text()], [200, String(data.length), '']);
+  for (const [path, type] of [['SHA256SUMS.txt', 'text/plain'], ['SHA256SUMS.txt.sig', 'application/octet-stream'], ['install-server.sh', 'text/x-shellscript']]) {
+    const answer = await get(`/download/${path}`);
+    assert.deepEqual([answer.status, answer.headers.get('Content-Type').split(';')[0], answer.headers.get('Cache-Control')], [200, type, 'public, max-age=60'], path);
+  }
+  for (const path of ['now.json', '..%2Fapps%2Flist.json', '.x', '1.1.0/install-server.sh']) assert.equal((await get(`/download/${path}`)).status, 404, path);
+});
+
+test('the last three versions stay, and an older one never comes back', async () => {
+  const env = world(), turn = async there => { await collect(env, there.ask, KEY); return collect(env, there.ask, KEY); };
+  for (const version of ['1.0.9', '1.1.0', '1.1.1', '1.2.0']) await turn(github(version));
+  assert.deepEqual((await newest(env)).kept, ['1.2.0', '1.1.1', '1.1.0']);
+  const status = async version => (await ask(env, `/download/inkstand_${version}_amd64.deb`)).status;
+  assert.deepEqual(await Promise.all(['1.2.0', '1.1.1', '1.1.0', '1.0.9'].map(status)), [200, 200, 200, 404]);
+  await turn(github('1.1.5'));
+  assert.equal((await newest(env)).version, '1.2.0');
+});
+
+test('only what the publisher has signed is taken, and only as it was signed', async () => {
+  const sum = 'latest/download/SHA256SUMS.txt', file = 'download/v1.1.0/inkstand_1.1.0_amd64.deb';
+  const error = console.error, quiet = async (env, there) => { console.error = () => {}; try { return await collect(env, there.ask, KEY); } finally { console.error = error; } };
+  for (const [change, words] of [[{[`${sum}.sig`]: null}, 'not signed'], [{[`${sum}.sig`]: sign('else')}, 'not signed'], [{[file]: Buffer.from('else')}, 'did not match']]) {
+    const env = world(), there = github('1.1.0', change);
+    for (const turn of [1, 2]) assert.ok((await quiet(env, there))[0].includes(words), `${words} ${turn}`);
+    assert.equal(await newest(env), null);
+  }
+  // The first version has no signature, and nothing else is missing if there is no firmware.
+  const env = world(), first = github('1.0.0', {[`${sum}.sig`]: null});
+  await collect(env, first.ask, KEY);
+  assert.deepEqual(await collect(env, first.ask, KEY), ['1.0.0 is there']);
+});
+
+test('the firmware comes along, and its list comes last', async () => {
+  const env = world(), at = 'download/papers3-firmware/', bin = version => `inkstand-firmware-papers3-${version}.bin`;
+  const list = (...versions) => JSON.stringify({versions: versions.map(version => ({version, file: bin(version), sha256: hash(version)}))});
+  const files = Object.fromEntries(['1.0', '1.1', '1.2'].map(version => [at + bin(version), Buffer.from(version)]));
+  const there = github('1.1.0', {...files, [`${at}firmware.json`]: Buffer.from(list('1.2', '1.1', '1.0')), [`${at}firmware-licenses.txt`]: Buffer.from('MIT')});
+  const index = async () => (await ask(env, '/firmware/firmware.json')).status;
+  assert.deepEqual([(await collect(env, there.ask, KEY))[1], await index()], ['more firmware to come', 404]);
+  assert.deepEqual([(await collect(env, there.ask, KEY))[1], await index()], ['firmware 1.2 is there', 200]);
+  assert.equal(await (await ask(env, `/firmware/${bin('1.1')}`)).text(), '1.1');
+  assert.equal(await (await ask(env, '/firmware/firmware-licenses.txt')).text(), 'MIT');
+  assert.deepEqual(await collect(env, there.ask, KEY), []);
+  // One of both may fail without the other.
+  const error = console.error;
+  console.error = () => {};
+  const other = github('1.3.0', {'latest/download/SHA256SUMS.txt.sig': null, [`${at}firmware.json`]: Buffer.from(list('1.2'))});
+  assert.deepEqual((await collect(env, other.ask, KEY)).map(said => said.split(':')[0]), ['failed', 'firmware 1.2 is there']);
+  console.error = error;
 });
 
 /** A film as far as the website looks into it: the boxes of an MP4 file. */
@@ -248,7 +397,7 @@ function premiere(env, cookie, data, change = {}) {
   if (change.cover !== null) all.set('cover', new Blob([change.cover ?? JPEG]), 'cover.jpg');
   return post(env, '/api/film', all, cookie);
 }
-async function release(env, cookie, data) {
+async function screen(env, cookie, data) {
   for (let n = 0; n * PART < data.length; n++) assert.equal((await sendPart(env, cookie, data, n)).status, 200);
   const answer = await premiere(env, cookie, data);
   assert.equal(answer.status, 200);
@@ -286,7 +435,7 @@ test('a film is shown once all of its parts have arrived', async () => {
   assert.equal((await sendPart(env, cookie, film, 0, undefined, film)).status, 413);
   for (const wrong of [{size: 0}, {size: 'x'}, {seconds: 'NaN'}, {size: PART * PARTS + 1}, {cover: PNG(1280, 720)}])
     assert.equal((await premiere(env, cookie, film, wrong)).status, 400, JSON.stringify(wrong));
-  const shown = await release(env, cookie, film);
+  const shown = await screen(env, cookie, film);
   assert.deepEqual([shown.name, shown.size, shown.seconds, shown.cover], [nameOf(film), film.length, 56.03, true]);
   assert.deepEqual(await now(), shown);
   assert.deepEqual(new Uint8Array(await (await ask(env, '/film/inkstand.mp4')).arrayBuffer()), film);
@@ -298,9 +447,9 @@ test('a film is shown once all of its parts have arrived', async () => {
   // The one before stays for whoever still sees it; older and unfinished ones do not.
   const [second, third, never] = [movie(3), movie(5, {size: 100}), movie(9)];
   await sendPart(env, cookie, never, 0);
-  await release(env, cookie, second);
+  await screen(env, cookie, second);
   assert.deepEqual([await there(film), await there(second), await there(never)], [4, 4, 0]);
-  await release(env, cookie, third);
+  await screen(env, cookie, third);
   await premiere(env, cookie, third);
   assert.deepEqual([await there(film), await there(second), await there(third)], [0, 4, 2]);
   assert.deepEqual(new Uint8Array(await (await ask(env, '/film/inkstand.mp4')).arrayBuffer()), third);
@@ -311,7 +460,7 @@ test('a film is played piece by piece', async () => {
     [null, [0, 1], [4, 9], [7, 9], [8, 9]]);
   assert.deepEqual([range('bytes=10-', 10), range('bytes=5-2', 10), range('bytes=0-1,3-4', 10), range('bytes=-', 10)], [false, false, null, null]);
   const env = world(), data = movie(), end = data.length - 1, path = '/film/inkstand.mp4', tag = `"${nameOf(data)}"`;
-  await release(env, await enter(env), data);
+  await screen(env, await enter(env), data);
   const get = (Range, more = {}) => ask(env, path, {headers: {...Range && {Range}, ...more}});
   const whole = await get();
   const said = ['Content-Type', 'Accept-Ranges', 'Content-Length', 'ETag'].map(name => whole.headers.get(name));

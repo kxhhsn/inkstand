@@ -1,5 +1,5 @@
 // What the page of the applications shows of the list, one shelf for every kind of screens.
-import {PANELS} from './package.js';
+import {FEATURES, PANELS} from './package.js';
 
 const SIGNS = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'};
 /** Everything in the list was written by whoever made the application. */
@@ -12,9 +12,11 @@ function card(app, panel) {
   const picture = drawn
     ? `<img src="/apps/${esc(drawn)}" alt="${esc(app.name)}在 ${PANELS[panel].name} 上的画面" loading="lazy">`
     : `<span class="blank">${icon}</span>`;
+  const used = Object.keys(app.features ?? {}).filter(id => id !== 'network').map(id => FEATURES[id]).filter(Boolean);
   const facts = [
     `版本 ${esc(app.version)}`, app.published && esc(app.published), size(app.size), app.author && `作者 ${esc(app.author)}`,
     app.inkstand && `需要砚屏 ${esc(app.inkstand)}`, app.network?.length ? `会访问 ${esc(app.network.join('、'))}` : '不联网',
+    used.length && `用到${used.join('、')}`,
   ].filter(Boolean);
   return `<article class="app"><div class="scr ${panel}">${picture}</div>
 <div class="says">${drawn ? icon : ''}<h3>${esc(app.name)}</h3><p>${esc(app.description)}</p>
@@ -30,4 +32,4 @@ export function shelf({apps}, panel) {
 }
 
 /** Fill the places that pages/apps.html leaves free. */
-export const fill = (page, list) => page.replace(/<!--shelf (\w+)-->/g, (_, panel) => shelf(list, panel));
+export const stock = (page, list) => page.replace(/<!--shelf (\w+)-->/g, (_, panel) => shelf(list, panel));

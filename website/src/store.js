@@ -1,8 +1,8 @@
-// The applications in Workers KV: the list under one key, every file under its own.
-import SAFE from './headers.json' with {type: 'json'};
+// The applications in R2: the list under one name, every file under its own.
+import {send} from './files.js';
 import {LARGEST, PANELS, entry, inspect, newer, picture, refuse, sha256} from './package.js';
 
-const LIST = 'list', FILE = 'file/', PICTURE = 2 * 1024 * 1024, DAY = 86_400_000;
+const LIST = 'apps/list.json', FILE = 'apps/', PICTURE = 2 * 1024 * 1024, DAY = 86_400_000;
 
 /** The date in China, where the visitors are. */
 export const day = time => new Date(time + 8 * 3_600_000).toISOString().slice(0, 10);
@@ -12,16 +12,32 @@ export const day = time => new Date(time + 8 * 3_600_000).toISOString().slice(0,
  * down. `old` are files nobody needs any more, with the time since when. `rev` counts the changes.
  */
 export async function list(env) {
-  return {rev: 0, apps: [], hidden: [], old: [], ...await env.APPS.get(LIST, {type: 'json', cacheTtl: 30})};
+  const found = await env.FILES.get(LIST);
+  return {rev: 0, apps: [], hidden: [], old: [], ...found ? await found.json() : await moved(env)};
+}
+
+const put = (env, name, type, data) => env.FILES.put(FILE + name, data, {httpMetadata: {contentType: type}});
+
+/** Until January 2027 they were in Workers KV. What is there comes along when somebody asks for the first time. */
+async function moved(env) {
+  const before = await env.APPS.get('list', 'json');
+  if (!before) return null;
+  for (const name of [...before.apps, ...before.hidden].flatMap(names)) {
+    const {value, metadata} = await env.APPS.getWithMetadata(`file/${name}`, {type: 'arrayBuffer'});
+    if (value) await put(env, name, metadata?.type ?? 'application/zip', value);
+  }
+  const now = {...before, old: []};
+  await env.FILES.put(LIST, JSON.stringify(now));
+  return now;
 }
 
 /** What the program reads. Applications that are signed one day keep their `signature` here. */
 export const index = ({apps}) => JSON.stringify({apps});
 
-/** KV may answer with yesterday's list for a moment. Then nothing is changed, instead of losing something. */
+/** Two pages may be open at once. Then nothing is changed, instead of losing something. */
 async function current(env, rev) {
   const now = await list(env);
-  if (now.rev !== rev) refuse(now.rev < rev ? '上一次的改动还没有生效，请过一分钟再试。' : '列表刚在别处改过，请重新打开这一页。', 409);
+  if (now.rev !== rev) refuse('列表刚在别处改过，请重新打开这一页。', 409);
   return now;
 }
 
@@ -34,8 +50,8 @@ async function save(env, before, after, time) {
   const old = [...before.old, ...dropped.map(name => ({name, since: time}))].filter(({name}) => !used.has(name));
   const late = old.filter(({since}) => time - since > DAY);
   const next = {rev: before.rev + 1, apps: after.apps, hidden: after.hidden, old: old.filter(one => !late.includes(one))};
-  await env.APPS.put(LIST, JSON.stringify(next));
-  await Promise.all(late.map(({name}) => env.APPS.delete(FILE + name)));
+  await env.FILES.put(LIST, JSON.stringify(next));
+  if (late.length) await env.FILES.delete(late.map(({name}) => FILE + name));
   return next;
 }
 
@@ -71,7 +87,7 @@ export async function publish(env, {rev, id, archive, pictures = {}}, time = Dat
   row = row && !(old && row.version === old.version) ? {...row, published: day(time)} : old;
   row = {...row, pictures: Object.fromEntries(Object.entries(drawn).filter(([panel]) => row.screens.includes(panel)))};
   // The list comes last, so that it never names a file that is not there.
-  await Promise.all(files.map(({name, type, data}) => env.APPS.put(FILE + name, data.slice().buffer, {metadata: {type}})));
+  await Promise.all(files.map(({name, type, data}) => put(env, name, type, data)));
   const place = before.apps.findIndex(app => app.id === id);
   const apps = place < 0 ? [...before.apps, row] : before.apps.with(place, row);
   return save(env, before, {apps, hidden: before.hidden.filter(app => app.id !== id)}, time);
@@ -88,13 +104,11 @@ export async function move(env, {rev, id, to}, time = Date.now()) {
 }
 
 /** One of the files. Its name changes with its contents, so it may be kept for good. */
-export async function file(env, name) {
+export async function file(request, env, name) {
   if (!/^[a-z0-9][a-z0-9.-]{0,90}\.(zip|png|jpeg|webp)$/.test(name)) return null;
-  const {value, metadata} = await env.APPS.getWithMetadata(FILE + name, {type: 'stream', cacheTtl: 86_400});
-  if (!value) return null;
-  const headers = {...SAFE, 'Content-Type': metadata?.type ?? 'application/octet-stream', 'Cache-Control': 'public, max-age=31536000, immutable'};
+  const headers = {'Cache-Control': 'public, max-age=31536000, immutable'};
   if (name.endsWith('.zip')) headers['Content-Disposition'] = `attachment; filename="${name}"`;
-  return new Response(value, {headers});
+  return send(request, env, FILE + name, headers);
 }
 
 export const ROOM = LARGEST + 4 * PICTURE;

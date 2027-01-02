@@ -1,4 +1,4 @@
-// What Cloudflare provides, imitated for the preview and the tests on this computer: the files of the website and Workers KV.
+// What Cloudflare provides, imitated for the preview and the tests on this computer: the files of the website, Workers KV and R2.
 import {createHash} from 'node:crypto';
 import {existsSync, mkdirSync, openAsBlob, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {dirname, extname, join, normalize} from 'node:path';
@@ -76,6 +76,44 @@ export function kv(folder) {
     async delete(key) {
       memory.delete(key);
       if (folder) [place(key), `${place(key)}.about`].forEach(path => rmSync(path, {force: true}));
+    },
+  };
+}
+
+/** A bucket of R2, kept in a folder if there is one. What is wrong is refused as there. */
+export function r2(folder) {
+  const memory = new Map(), place = key => join(folder, encodeURIComponent(key)), sha256 = data => createHash('sha256').update(data).digest('hex');
+  const load = key => {
+    if (!folder) return memory.get(key);
+    return isFile(place(key)) ? {data: readFileSync(place(key)), ...JSON.parse(readFileSync(`${place(key)}.about`, 'utf8'))} : undefined;
+  };
+  const about = (key, {data, httpMetadata}) => ({key, size: data.length, httpEtag: `"${sha256(data).slice(0, 32)}"`, httpMetadata});
+  return {
+    async head(key) { const found = load(key); return found ? about(key, found) : null; },
+    async get(key, {range} = {}) {
+      const found = load(key);
+      if (!found) return null;
+      const data = range ? found.data.subarray(range.offset, range.offset + range.length) : found.data, whole = new Response(data);
+      return {...about(key, found), body: whole.body, json: () => whole.json(), text: () => whole.text(), arrayBuffer: () => whole.arrayBuffer()};
+    },
+    async put(key, value, {httpMetadata = {}, sha256: wanted} = {}) {
+      const data = typeof value === 'string' ? Buffer.from(value) : Buffer.from(await new Response(value).arrayBuffer());
+      if (wanted && wanted !== sha256(data)) throw new Error('put: The SHA-256 checksum you specified did not match what we received. (10037)');
+      if (!folder) return void memory.set(key, {data, httpMetadata});
+      mkdirSync(folder, {recursive: true});
+      writeFileSync(place(key), data);
+      writeFileSync(`${place(key)}.about`, JSON.stringify({httpMetadata}));
+    },
+    async list({prefix = ''} = {}) {
+      const files = () => existsSync(folder) ? readdirSync(folder).filter(name => !name.endsWith('.about')).map(decodeURIComponent) : [];
+      const keys = (folder ? files() : [...memory.keys()]).filter(name => name.startsWith(prefix)).sort();
+      return {objects: keys.map(key => about(key, load(key))), truncated: false};
+    },
+    async delete(keys) {
+      for (const key of [keys].flat()) {
+        memory.delete(key);
+        if (folder) [place(key), `${place(key)}.about`].forEach(path => rmSync(path, {force: true}));
+      }
     },
   };
 }

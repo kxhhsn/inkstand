@@ -1,11 +1,13 @@
-// The part of the website that is a program: the applications, the admin page's requests and the film. Everything else is a file that
-// build.py has put into dist, and is sent by Cloudflare without asking here.
+// The part of the website that is a program: the applications, the packages and the firmware, the admin page's requests and the film.
+// Everything else is a file that build.py has put into dist, and is sent by Cloudflare without asking here.
 import SAFE from './headers.json' with {type: 'json'};
+import {collect} from './collect.js';
+import {download, fill, release} from './files.js';
 import {enter, isReady, knows, leave} from './login.js';
 import {current, film, receive, show} from './film.js';
 import {PART} from './mp4.js';
 import {PANELS, Problem, refuse} from './package.js';
-import {fill} from './shelf.js';
+import {stock} from './shelf.js';
 import {ROOM, file, index, list, move, publish} from './store.js';
 
 const json = (value, status = 200, headers = {}) => Response.json(value, {status, headers: {...SAFE, 'Cache-Control': 'no-store', ...headers}});
@@ -62,12 +64,17 @@ function dressed(response, more = {}) {
   return all;
 }
 
-/** The page is a file; what is on the shelves comes from the list. */
-async function shelves(request, env) {
-  const page = dressed(await env.ASSETS.fetch(request), {'Cache-Control': 'public, max-age=60'}), {headers} = page;
+/** Pages that are files with empty places. What belongs there is in the storage. */
+const PAGES = {
+  '/': async (page, env) => fill(page, await release(env)), '/download/': async (page, env) => fill(page, await release(env)),
+  '/apps/': async (page, env) => stock(page, await list(env)),
+};
+async function filled(path, request, env) {
+  // A conditional request would get the page as it was.
+  const page = dressed(await env.ASSETS.fetch(new Request(request.url)), {'Cache-Control': 'public, max-age=60'}), {headers} = page;
   if (!page.ok) return page;
   ['ETag', 'Content-Length'].forEach(name => headers.delete(name));
-  return new Response(fill(await page.text(), await list(env)), {headers});
+  return new Response(await PAGES[path](await page.text(), env), {headers});
 }
 
 /** Nobody sends a password over a connection that others can read. Only a preview has no other. */
@@ -87,10 +94,10 @@ async function answer(request, env) {
     const headers = {...SAFE, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*'};
     return new Response(index(await list(env)), {headers});
   }
-  const found = path.startsWith('/film/') ? await film(request, env) : path.startsWith('/apps/') ? await file(env, path.slice(6)) : null;
-  if (found) return found;
-  // A conditional request would get the page without the shelves.
-  return path === '/apps/' ? shelves(new Request(request.url), env) : dressed(await env.ASSETS.fetch(request));
+  if (path in PAGES) return filled(path, request, env);
+  const found = path.startsWith('/film/') ? await film(request, env) : path.startsWith('/apps/') ? await file(request, env, path.slice(6))
+    : await download(request, env, path);
+  return found ?? dressed(await env.ASSETS.fetch(request));
 }
 
 export default {
@@ -101,5 +108,9 @@ export default {
       if (!(e instanceof Problem)) console.error(e);
       return e instanceof Problem ? json({error: e.message}, e.status ?? 400) : json({error: '网站出错了，请稍后再试。'}, 500);
     }
+  },
+  /** Every few minutes, see `triggers` in wrangler.jsonc. */
+  async scheduled(event, env) {
+    for (const news of await collect(env)) console.log(news);
   },
 };

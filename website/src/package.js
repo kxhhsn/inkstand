@@ -6,6 +6,10 @@ export const PANELS = {
   papers3: {name: 'PaperS3', width: 960, height: 540},
   note4: {name: 'NOTE4', width: 400, height: 300},
 };
+/** What applications may use of the program, as in src/apps/features.json, with the names that users see. */
+export const FEATURES = {
+  think: '理解', see: '识图', speak: '朗读', voice: '语音操作', weather: '天气', quotes: '行情', music: '音乐', network: '访问网站', background: '后台运行',
+};
 const BUILT_IN = ['assets', 'weather', 'music', 'calendar', 'clock'];
 /** The most that fits into one value of Workers KV. */
 export const LARGEST = 25 * 1024 * 1024;
@@ -111,10 +115,10 @@ const each = of => value => record({})(value) && Object.values(value).every(of);
 const amount = maybe(Number.isFinite);
 const STAGE = record({fullscreen: flag, swipes: flag, card: flag, talk: flag, keys: list(pair)});
 const SETTING = record({key: text, label: text, help: text, type: text, min: amount, max: amount, step: amount, options: list(pair)});
-const TOOL = record({name: text, title: text, description: text, example: text, changes: flag});
+const TOOL = record({name: text, title: text, description: text, example: text, changes: flag, confirm: flag});
 const FIELDS = {
   id: text, name: text, version: text, description: text, author: text, inkstand: text, screens: each(STAGE), background: flag,
-  uses: list(text), network: list(text), settings: list(SETTING), uploads: maybe(record({label: text, help: text, accept: text})),
+  features: each(text), uses: list(text), network: list(text), settings: list(SETTING), uploads: maybe(record({label: text, help: text, accept: text})),
   page: maybe(text), tools: list(TOOL),
 };
 
@@ -141,7 +145,7 @@ export function manifest(source) {
   }
   if (!record({})(app)) no('内容须为一个对象。');
   for (const [key, of] of Object.entries(FIELDS)) if (key in app && !of(app[key])) no(`${key} 的格式不对。`);
-  const {id = '', name = '', version = '', description = '', screens = {}, uses = [], network = [], settings = [], tools = [], page} = app;
+  const {id = '', name = '', version = '', description = '', screens = {}, features = {}, uses = [], network = [], settings = [], tools = [], page} = app;
   if (!isId(id)) no('id 只能包含小写字母、数字和连字符，最多 32 个字符。');
   if (BUILT_IN.includes(id)) no('这个 id 已由内置应用使用。');
   if (name.trim() === '' || chars(name) > 16) no('name 须为 1 到 16 个字。');
@@ -153,6 +157,12 @@ export function manifest(source) {
   if (uses.some(use => !['weather', 'quotes', 'music'].includes(use))) no('uses 只能包含 weather、quotes 与 music。');
   if (network.length > 20 || !network.every(host => host !== '' && bytesOf(host).length <= 200 && !/[/ @]/.test(host)))
     no('network 须为主机名，例如 api.example.com，不带 https://。');
+  const named = Object.keys(features), strange = named.find(feature => !Object.hasOwn(FEATURES, feature));
+  if (strange !== undefined) no(`features 中没有名为 ${strange} 的功能，可以是 ${Object.keys(FEATURES).join('、')}。`);
+  if (Object.values(features).some(why => chars(why) > 24)) no('features 中的说明最多 24 个字，例如 {"think": "写回信"}。');
+  if (named.length && (!app.inkstand || newer('1.1.0', app.inkstand))) no('使用 features 时，inkstand 至少要写 1.1.0，旧版本没有这个功能。');
+  if ('network' in features && !network.length) no('features 中写了 network，还要在 network 中写明主机名。');
+  if ('voice' in features && !tools.length) no('features 中写了 voice，还要在 tools 中写明助手能做什么。');
   const here = network.find(isHere);
   if (here) no(`network 中有指向电脑自己的地址 ${here}，这样的应用能控制安装它的砚屏，不能上架。`);
   if (Object.values(screens).some(({keys = []}) => keys.length > 4 || keys.some(([key, use]) => key === '' || chars(key + use) > 12)))
@@ -230,12 +240,25 @@ async function drawn(files) {
   return refuse('图标太大，icon.svg 或 icon.png 要有一个小于 70 KB。');
 }
 
-/** Its row in apps.json, exactly as scripts/publish_apps.py writes it. */
+/** Whether its program lets the assistant speak. Version 1.0 had no word for that in app.json. */
+async function speaks(files) {
+  for (const name of files.keys()) if (name.endsWith('.js') && new TextDecoder().decode(await read(files, name)).includes('.say(')) return true;
+  return false;
+}
+/** Which features it uses, and what for. The program knows what to say about one without a reason. */
+export async function wants({features = {}, uses = [], background, network = [], tools = []}, files) {
+  const old = !Object.keys(features).length, more = {network: network.join('、'), voice: tools.map(({example = ''}) => example).join('')};
+  const has = {network: network.length, voice: tools.length, background, speak: old && await speaks(files)};
+  const why = id => [features[id], more[id]].filter(Boolean).join('：');
+  return Object.fromEntries(Object.keys(FEATURES).filter(id => id in features || uses.includes(id) || has[id]).map(id => [id, why(id)]));
+}
+
+/** Its row in apps.json: what scripts/publish_apps.py writes as well, and the features for programs after 1.0.0. */
 export async function entry(app, files, data) {
   const row = {};
   for (const key of ['id', 'name', 'version', 'description', 'author', 'inkstand', 'network']) if (key in app) row[key] = app[key];
   return {
-    ...row, screens: Object.keys(app.screens).sort(), file: `${app.id}-${app.version}.zip`, size: data.length,
+    ...row, features: await wants(app, files), screens: Object.keys(app.screens).sort(), file: `${app.id}-${app.version}.zip`, size: data.length,
     sha256: await sha256(data), icon: await drawn(files),
   };
 }

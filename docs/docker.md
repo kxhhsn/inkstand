@@ -46,7 +46,7 @@ NAS 的 Docker 管理界面里一般有“项目”或“Compose”。新建一�
 
 ### 拉取镜像很慢或失败
 
-在 [Releases](https://github.com/kxhhsn/inkstand/releases/latest) 下载 `inkstand-docker-<版本>-x86_64.tar.gz`（ARM 设备选 `aarch64`），传到主机上导入：
+在 [下载页](https://inkstand.5--5.com/download/#docker) 下载 `inkstand-docker-<版本>-x86_64.tar.gz`（ARM 设备选 `aarch64`），传到主机上导入：
 
 ```bash
 docker load -i inkstand-docker-1.0.0-x86_64.tar.gz

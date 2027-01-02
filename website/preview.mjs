@@ -1,16 +1,17 @@
 // The website on this computer, before anything goes to Cloudflare:
 //
-//     python3 website/build.py --packages FOLDER && node website/preview.mjs [--port 8790] [--lan]
+//     python3 website/build.py && node website/preview.mjs [--packages FOLDER] [--port 8790] [--lan]
 //
-// The Worker is the real one; the storage is a folder (.preview) that has nothing to do with the real applications. With --lan, phones in the
-// same network can open it.
+// The Worker is the real one; the storage is a folder (.preview) that has nothing to do with the real one. FOLDER holds all files of a release,
+// with SHA256SUMS.txt; without it there is nothing to download. With --lan, phones in the same network can open it.
 import {execFileSync} from 'node:child_process';
-import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs';
+import {existsSync, mkdtempSync, openAsBlob, readFileSync, rmSync, statSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {networkInterfaces, tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {basename, join} from 'node:path';
 import {Readable} from 'node:stream';
-import {assets, kv} from './local.mjs';
+import {assets, kv, r2} from './local.mjs';
+import {collect} from './src/collect.js';
 import {list, publish} from './src/store.js';
 import worker from './src/worker.js';
 
@@ -20,11 +21,11 @@ const port = Number(option('--port', 8790)), host = given.includes('--lan') ? '0
 if (!existsSync(dist)) throw new Error('Run build.py first.');
 
 // Everybody may know this password: it opens the preview and nothing else.
-const password = 'preview-of-inkstand', env = {
-  ASSETS: assets(dist), APPS: kv(option('--data', join(here, '.preview'))), ADMIN_PASSWORD: password, PREVIEW_HINT: `这是本机预览，密码是 ${password}`,
+const password = 'preview-of-inkstand', data = option('--data', join(here, '.preview')), env = {
+  ASSETS: assets(dist), APPS: kv(data), FILES: r2(`${data}-files`), ADMIN_PASSWORD: password, PREVIEW_HINT: `这是本机预览，密码是 ${password}`,
 };
 const {assets: {run_worker_first: program}} = JSON.parse(readFileSync(join(here, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
-const asks = path => program.some(rule => path.startsWith(rule.slice(0, -1)));
+const asks = path => program.some(rule => rule.endsWith('*') ? path.startsWith(rule.slice(0, -1)) : path === rule);
 
 /** The applications of the repository are there from the beginning, unless --empty. */
 async function begin() {
@@ -37,6 +38,14 @@ async function begin() {
   }
   rmSync(folder, {recursive: true});
 }
+
+/** What GitHub would answer if the files of a folder were the newest release. */
+const shelf = folder => async address => {
+  const file = join(folder, basename(address));
+  if (!existsSync(file)) return new Response(null, {status: 404});
+  const {size, mtime} = statSync(file);
+  return new Response((await openAsBlob(file)).stream(), {headers: {'Content-Length': String(size), 'Last-Modified': mtime.toUTCString()}});
+};
 
 async function answer(incoming, outgoing) {
   const url = new URL(incoming.url, `http://${incoming.headers.host}`);
@@ -52,6 +61,8 @@ async function answer(incoming, outgoing) {
 }
 
 await begin();
+// It takes two turns, as there.
+if (given.includes('--packages')) for (const turn of [1, 2]) for (const news of await collect(env, shelf(option('--packages')))) console.log(turn, news);
 createServer((incoming, outgoing) => answer(incoming, outgoing).catch(e => {
   console.error(e);
   outgoing.headersSent ? outgoing.destroy() : outgoing.writeHead(500).end();

@@ -5,7 +5,7 @@
 ## 安装
 
 ```bash
-curl -fsSL https://github.com/kxhhsn/inkstand/releases/latest/download/install-server.sh | sudo sh
+curl -fsSL https://inkstand.5--5.com/download/install-server.sh | sudo sh
 ```
 
 安装脚本依次完成：下载并核对安装包、创建名为 `inkstand` 的系统用户、注册并启动服务。防火墙（ufw 或 firewalld）启用时，会放行网页使用的端口。完成后终端显示网页地址，例如 `http://192.168.1.20:8765`。

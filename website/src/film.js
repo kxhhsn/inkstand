@@ -1,6 +1,7 @@
 // The film of the start page. The user sends it from the admin page, and it is kept in Workers KV in parts: Safari and the iPhone only play a
 // film that they can ask for piece by piece, KV only gives out whole values, and the Worker has too little time for a large file at once.
 import SAFE from './headers.json' with {type: 'json'};
+import {range} from './files.js';
 import {PART, PARTS} from './mp4.js';
 import {picture, refuse} from './package.js';
 import {day} from './store.js';
@@ -41,14 +42,6 @@ export async function show(env, {name, size, seconds, cover}, time = Date.now())
   const late = keys.map(key => key.name).filter(key => ![name, before].includes(key.split('/')[1]));
   await Promise.all(late.map(key => env.APPS.delete(key)));
   return film;
-}
-
-/** `bytes=…` as first and last place; null for all of it, false if there is no such part. */
-export function range(header, size) {
-  const [, from, to] = header?.match(/^bytes=(\d*)-(\d*)$/) ?? [];
-  if (from === undefined || from === '' && to === '') return null;
-  const first = from === '' ? Math.max(0, size - to) : Number(from), last = from === '' || to === '' ? size - 1 : Math.min(Number(to), size - 1);
-  return first <= last && first < size ? [first, last] : false;
 }
 
 /** The parts from the first to the last byte, one after the other, as fast as the visitor takes them. */

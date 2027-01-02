@@ -1,21 +1,31 @@
 # 砚屏的网站
 
-https://inkstand.5--5.com ：首页、下载、应用、文档，以及只有网站主人能用的管理页。放在 Cloudflare Workers 上，使用免费的额度，不需要绑定付款方式。
+https://inkstand.5--5.com ：首页、下载、应用、文档，以及只有网站主人能用的管理页。放在 Cloudflare 上，使用免费的额度。
 
-页面与安装包是静态文件，由 Cloudflare 直接发送。只有三类请求经过一个小程序（`src/worker.js`）：`/apps/` 的应用列表与安装包，`/api/` 的管理功能，`/film/` 的短片。应用与短片由网站主人在管理页上传，保存在 Workers KV 中，不在仓库里。
+页面是静态文件，由 Cloudflare 直接发送。其他的经过一个小程序（`src/worker.js`）：
+
+| 网址 | 内容 | 保存在 |
+| --- | --- | --- |
+| `/download/` | 安装包，以及校验值与签名 | R2，由程序自动从 GitHub 取来 |
+| `/firmware/` | 屏幕固件与它的版本列表 | R2，同上 |
+| `/apps/` | 应用列表与安装包 | R2，由网站主人在管理页上传 |
+| `/film/` | 首页的短片 | Workers KV，由网站主人在管理页上传 |
+| `/api/` | 管理功能 | |
+
+首页和下载页也经过它，为的是填上最新版本的版本号、大小与校验值。
 
 ## 在自己电脑上预览
 
 需要 Python 3.12 与 Node.js 22 以上，不用安装别的东西：
 
 ```bash
-python3 website/build.py --packages 文件夹    # 文件夹里是一个版本的全部安装包与 SHA256SUMS.txt
-node website/preview.mjs                      # 打开 http://127.0.0.1:8790
+python3 website/build.py
+node website/preview.mjs --packages 文件夹    # 打开 http://127.0.0.1:8790
 ```
 
-没有安装包时，用 `--packages github` 下载最新版本，约 160 MB。下载的文件在 `.cache/` 里，没有变化的不会重新下载。
+文件夹里是一个版本的全部安装包与 `SHA256SUMS.txt`。不写 `--packages` 时，下载页会说明文件还没有准备好。
 
-`preview.mjs` 运行真正的程序，上传的应用与短片保存在 `website/.preview/`，与正式的网站无关；管理页的密码写在登录框下面。加上 `--lan`，同一网络里的手机也能打开。
+`preview.mjs` 运行真正的程序，所有内容保存在 `website/.preview/` 与 `website/.preview-files/`，与正式的网站无关；管理页的密码写在登录框下面。加上 `--lan`，同一网络里的手机也能打开。
 
 ```bash
 node --test 'website/test/*.test.mjs' && python3 -m unittest discover website/test
@@ -27,35 +37,42 @@ node --test 'website/test/*.test.mjs' && python3 -m unittest discover website/te
 | --- | --- |
 | 页面 | `pages/`，共同的头尾是 `layout.html` |
 | 样式、脚本、图片 | `static/` |
-| 文档 | 仓库的 `docs/`，由 `documents.py` 转换；`build.py` 的 `DOCS` 决定收录哪些 |
-| 版本、日期、大小、校验值 | 安装包、`SHA256SUMS.txt` 与 `CHANGELOG.md`，不用手工修改 |
+| 文档 | 仓库的 `docs/` 与 `CHANGELOG.md`，由 `documents.py` 转换；`build.py` 的 `DOCS` 决定收录哪些 |
+| 版本、日期、大小、校验值 | 由程序在打开页面时填写，不用手工修改 |
 | 标题的字体 | `static/font/`，只含标题用到的字。标题有了新字时 `build.py` 会提示，再运行一次 `font.py`（需要 fonttools） |
 
 ## 第一次部署
 
 在 [Cloudflare 的控制台](https://dash.cloudflare.com/)中操作，`5--5.com` 须在同一个账号里。下面是中文界面上的名称：
 
-1. 在 **Workers 和 Pages** 中新建应用程序，连接 GitHub 并选择这个仓库，按下表填写，再点“部署”：
+1. 在 **存储和数据库 → R2 对象存储** 中开通 R2，并新建一个名为 `inkstand` 的存储桶，存储类选“标准”，不要公开访问。没有它时部署会失败。位置按访客所在的地方选，默认是离自己最近的；建好以后不能改，删掉重建同名的也还是原来的位置。开通时需要绑定付款方式。每月免费的额度是 10 GB 存储、100 万次写入和 1000 万次读取，下载流量不收费；这个网站大约占用 1 GB。超出的部分会收费，可以在 **管理账户 → 账单** 中设置费用提醒。
+2. 在 **Workers 和 Pages** 中新建应用程序，连接 GitHub 并选择这个仓库，按下表填写，再点“部署”：
 
    | 项目 | 填写 |
    | --- | --- |
    | 项目名称 | `inkstand`，与 `wrangler.jsonc` 一致 |
-   | 构建命令 | `python3 build.py --packages github` |
+   | 构建命令 | `python3 build.py` |
    | 部署命令 | `npx wrangler deploy` |
    | 启用预览构建 | 关闭 |
    | 高级设置 → 路径 | `website` |
 
-2. 部署完成后，打开 **设置 → 变量和密钥**，点“添加变量”：名称是 `ADMIN_PASSWORD`，值是管理页的密码，至少 12 个字符，并勾选“密钥”。没有它时，管理页不能登录。“构建”一节里也有“变量和机密”，网站读不到那里的内容。
-3. 在 **设置 → 构建 → 构建监视路径** 中只保留 `website/*`、`docs/*`、`README.md` 与 `CHANGELOG.md`，其他改动不会重新构建。
-4. 打开 `/admin/` 并登录，上传首页的短片与应用。在这之前，首页的“看短片”不能播放，应用页是空的。
+3. 部署完成后，打开 **设置 → 变量和密钥**，点“添加变量”：名称是 `ADMIN_PASSWORD`，值是管理页的密码，至少 12 个字符，并勾选“密钥”。没有它时，管理页不能登录。“构建”一节里也有“变量和机密”，网站读不到那里的内容。
+4. 在 **设置 → 构建 → 构建监视路径** 中只保留 `website/*`、`docs/*`、`README.md` 与 `CHANGELOG.md`，其他改动不会重新构建。
+5. 打开 `/admin/` 并登录，上传首页的短片与应用。在这之前，首页的“看短片”不能播放，应用页是空的。安装包与固件不用上传，几分钟后会自动出现。
 
 域名记录与证书由第一次部署自动建立。`wrangler.jsonc` 里的 `kv_namespaces` 写着这个网站的存储空间；换一个 Cloudflare 账号部署时先删掉其中的 `"id"`，第一次部署会建立新的，再把构建日志里的编号写回来，以后每次部署都会使用同一个。
 
-## 发布新版本以后
+## 新版本怎样到网站上
 
-安装包在构建时从 GitHub 取得，所以要等新版本的全部文件都上传以后，再重新构建一次：在控制台点 **Retry build**，或在 **设置 → 构建 → 部署挂钩** 建立一个网址，由发布流程的最后一步访问。网站只保留最新的版本。
+不需要做任何事。程序每 5 分钟看一次 GitHub 上最新的版本（`src/collect.js`，时间写在 `wrangler.jsonc` 的 `triggers`），发现新版本时：
 
-单个文件不能超过 25 MiB，超过时 `build.py` 会停止并说明是哪一个。1.0.0 中最大的是 Docker 镜像文件，21.3 MiB。
+1. 核对 `SHA256SUMS.txt` 的签名，不是发布者签的不收。1.0.0 是唯一没有签名的版本。
+2. 把文件从 GitHub 直接送进 R2，由 R2 核对每个文件的校验值。免费的额度限制了每次能取的数量，所以分两次取完，约 10 分钟。
+3. 全部到齐以后，首页、下载页与砚屏的“检查更新”才同时换成新版本。
+
+最近三个版本的文件会保留，读到旧列表的砚屏仍能下载。固件有自己的版本列表，取法相同。取得失败时下一次会再试，原因可以在控制台的 **Workers 和 Pages → inkstand → 可观测性** 中看到。
+
+砚屏先从这里检查更新和下载，连不上时改用 GitHub，所以网站暂时打不开也不影响更新。
 
 ## 管理页
 
@@ -70,7 +87,7 @@ node --test 'website/test/*.test.mjs' && python3 -m unittest discover website/te
 - 换下的安装包再保留一天，读到旧列表的砚屏仍能下载。
 - 免费的额度中，每次请求只有 10 毫秒的计算时间。在普通电脑上量过：0.5 MB 的应用用 5 毫秒，2 MB 用 12 毫秒。Cloudflare 允许偶尔超出，很大的应用则可能发布不了，那时会提示“网站出错了”。
 
-`/apps/apps.json` 与 `scripts/publish_apps.py` 生成的格式相同，另有 `pictures` 与 `published` 两项供网页使用。让已经安装的砚屏改用这里，见 [docs/releasing.md](../docs/releasing.md) 的“换到自己的服务器”，地址是 `https://inkstand.5--5.com/apps`。
+`/apps/apps.json` 与 `scripts/publish_apps.py` 生成的格式相同，另有 `features`（它会用到的功能，供 1.1.0 起的砚屏说明）、`pictures` 与 `published`（供网页使用）。让已经安装的砚屏改用这里，见 [docs/releasing.md](../docs/releasing.md#换到另一台服务器) 的“换到另一台服务器”，地址是 `https://inkstand.5--5.com/apps`。
 
 ### 首页的短片
 
@@ -80,11 +97,10 @@ node --test 'website/test/*.test.mjs' && python3 -m unittest discover website/te
 
 看一遍短片约读取 KV 十次，免费的额度是每天十万次。
 
-## 给签名留的位置
+## 签名
 
-现在的列表与安装包都没有签名。以后加上时，网站不需要改变结构：
-
-- 应用：列表中每个应用可以多一项 `signature`，内容是用发布者的私钥对这个应用的 `sha256`、`id` 与 `version` 的签名。砚屏 1.0.0 会忽略不认识的项目。管理页到时要多收一个签名文件。
-- 安装包：发布时附上 `SHA256SUMS.txt.sig`，`build.py` 会取来，一起放进 `/download/`。
+- 安装包：从 1.1.0 起，每个版本附上 `SHA256SUMS.txt.sig`。网站在收取时核对一次，砚屏在更新前再核对一次。公钥在 `src/publisher.json`，与 `firmware/publisher.pem` 是同一个。
+- 固件：签名写在 `firmware.json` 中，由砚屏和屏幕各核对一次。
+- 应用：没有签名。从 1.1.0 起，砚屏直接从这里读取列表和下载，由 HTTPS 保证中途没有被改动；应用本身在隔离的环境中运行。以后要加时，列表中每个应用可以多一项 `signature`，内容是用发布者的私钥对这个应用的 `sha256`、`id` 与 `version` 的签名，砚屏会忽略不认识的项目。
 
 私钥只保存在发布者的电脑与 GitHub 的 Actions 密钥中，不能放进网站或 Cloudflare。
